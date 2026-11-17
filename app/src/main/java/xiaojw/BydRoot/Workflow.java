@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 车机 Root 与模块部署的完整流程，全部由手机端协议实现：
@@ -530,6 +531,8 @@ public final class Workflow {
         String tmp = "/data/local/tmp/" + name;
         ensureRemote(f, tmp, "0644");
 
+        // 安装前快照第三方包，用于判断「Success 之后包是否真的注册了」。
+        Set<String> before = PackageInstall.listThirdParty(adb, ui);
         String out = "";
         for (int i = 1; i <= 3; i++) {
             out = adb.shell("pm install -r " + tmp, 180000).trim();
@@ -546,7 +549,13 @@ public final class Workflow {
         }
 
         if (out.contains("Success")) {
-            ui.log("ok", name + " 安装成功");
+            // pm install 返回 Success 不代表装完：车机还在拷贝 / dexopt 时立刻进行下一步或删包会失败。
+            String pkg = PackageInstall.awaitNewPackage(adb, ui, before, 30000);
+            if (pkg != null) {
+                ui.log("ok", name + " 已安装完成：" + pkg);
+            } else {
+                ui.log("ok", name + " 安装完成（升级安装或包名未变）");
+            }
             adb.shell("rm -f " + tmp, 15000);
         } else {
             // 保留安装包，便于单步重试时不再重新推送

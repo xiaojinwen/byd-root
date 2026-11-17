@@ -100,10 +100,18 @@ object ToolOps {
 
                 val installCmd = "pm install -r $remote"
                 val cmd = if (asRoot) "su -c ${shQuote(installCmd)}" else installCmd
+                val before = PackageInstall.listThirdParty(adb, ui)
                 val out = adb.shell(cmd, 180000)
                 val success = out.contains("Success", ignoreCase = true)
-                ui.log(if (success) "ok" else "err", "${item.name} → ${out.trim().ifEmpty { "(无输出)" }}")
-                if (success) ok++
+                if (success) {
+                    // pm install 返回 Success 时车机可能还在拷贝/dexopt，立刻删包会中断安装。
+                    val pkg = PackageInstall.awaitNewPackage(adb, ui, before, 30000)
+                    ui.log("ok", "${item.name} → ${out.trim().ifEmpty { "(无输出)" }}" +
+                        (pkg?.let { "（已安装：$it）" } ?: "（安装完成）"))
+                    ok++
+                } else {
+                    ui.log("err", "${item.name} → ${out.trim().ifEmpty { "(无输出)" }}")
+                }
                 try { adb.shell("rm -f $remote", 10000) } catch (ignored: Exception) { }
             }
             ui.setProgress(100, "安装完成 $ok/${items.size}")
